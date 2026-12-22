@@ -1,0 +1,24 @@
+[package]
+name = "vcam"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "camera_crop_vcam"
+crate-type = ["cdylib"]
+
+[dependencies]
+shared = { workspace = true }
+windows-core = { workspace = true }
+windows = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Variant",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Registry",
+  "Win32_System_SystemServices",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_Media_MediaFoundation",
+  "Win32_Media_KernelStreaming",
+] }

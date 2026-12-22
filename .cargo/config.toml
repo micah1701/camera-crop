@@ -1,0 +1,4 @@
+# Link the C runtime statically so the virtual camera DLL doesn't depend on the
+# VC++ redistributable being present for the Frame Server service.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
