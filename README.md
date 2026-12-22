@@ -10,6 +10,8 @@ That's the whole app. It adds a new camera called **Camera Crop** to Windows; yo
 your webcam  →  Camera Crop (crops + zooms)  →  Zoom / Teams / Slack / any app
 ```
 
+![Screenshot of Camera Crop usage](camera-crop-software-camera-screenshot.png)
+
 ## Install
 
 You need Windows 11 and [Rust](https://rustup.rs) (the MSVC toolchain, which `rustup` installs by default).
@@ -43,13 +45,13 @@ To remove it, run `scripts\uninstall-vcam.ps1` as administrator.
 
 ## How it works
 
-| Part | What it does |
-|---|---|
-| `crates/app` | The window: camera picker, live preview, crop box, Start/Stop button. |
-| `crates/vcam` | The virtual camera, a DLL that Windows' camera service loads. It reads your real webcam through Windows' shared camera handle (so other apps can still use the webcam), crops each frame, and hands Windows a 1280x720 picture at 30 fps. It's a Rust port of [smourier/VCamSample](https://github.com/smourier/VCamSample). |
-| `crates/shared` | Code both use: crop settings, webcam capture, crop and scale. |
-| `crates/probe` | Small test tools (see Troubleshooting). |
-| `scripts/` | Install and uninstall the virtual camera (admin). |
+| Part            | What it does                                                                                                                                                                                                                                                                                                                 |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/app`    | The window: camera picker, live preview, crop box, Start/Stop button.                                                                                                                                                                                                                                                        |
+| `crates/vcam`   | The virtual camera, a DLL that Windows' camera service loads. It reads your real webcam through Windows' shared camera handle (so other apps can still use the webcam), crops each frame, and hands Windows a 1280x720 picture at 30 fps. It's a Rust port of [smourier/VCamSample](https://github.com/smourier/VCamSample). |
+| `crates/shared` | Code both use: crop settings, webcam capture, crop and scale.                                                                                                                                                                                                                                                                |
+| `crates/probe`  | Small test tools (see Troubleshooting).                                                                                                                                                                                                                                                                                      |
+| `scripts/`      | Install and uninstall the virtual camera (admin).                                                                                                                                                                                                                                                                            |
 
 The app writes your crop box to `C:\ProgramData\CameraCrop\config.json`. The virtual camera re-reads that file whenever it changes, so moving the box updates your meeting within a fraction of a second.
 
