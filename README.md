@@ -35,9 +35,7 @@ You need Windows 11 and [Rust](https://rustup.rs) (the MSVC toolchain, which `ru
 3. Click **Start virtual camera**.
 4. In Zoom, Teams or Slack, choose **Camera Crop** as your camera. (Windows may list it as "Camera Crop (Windows Virtual Camera)".)
 
-While the virtual camera is on:
-- Tick **Adjust crop** to see the whole picture and move the box again. Your meeting also sees the whole picture until you untick it.
-- If the picture is upside down, tick **Rotate 180°**. Some webcams (the NexiGo HD, for one) need this.
+While the virtual camera is on, you can keep moving the box; your meeting follows along. If the picture is upside down, tick **Rotate 180°**. Some webcams (the NexiGo HD, for one) need this.
 
 The camera stays available while the app is open and disappears when you close it. Your crop is remembered.
 
@@ -48,7 +46,7 @@ To remove it, run `scripts\uninstall-vcam.ps1` as administrator.
 | Part | What it does |
 |---|---|
 | `crates/app` | The window: camera picker, live preview, crop box, Start/Stop button. |
-| `crates/vcam` | The virtual camera, a DLL that Windows' camera service loads. It reads your real webcam, crops each frame, and hands Windows a 1280x720 picture at 30 fps. It's a Rust port of [smourier/VCamSample](https://github.com/smourier/VCamSample). |
+| `crates/vcam` | The virtual camera, a DLL that Windows' camera service loads. It reads your real webcam through Windows' shared camera handle (so other apps can still use the webcam), crops each frame, and hands Windows a 1280x720 picture at 30 fps. It's a Rust port of [smourier/VCamSample](https://github.com/smourier/VCamSample). |
 | `crates/shared` | Code both use: crop settings, webcam capture, crop and scale. |
 | `crates/probe` | Small test tools (see Troubleshooting). |
 | `scripts/` | Install and uninstall the virtual camera (admin). |
@@ -58,7 +56,7 @@ The app writes your crop box to `C:\ProgramData\CameraCrop\config.json`. The vir
 ## Troubleshooting
 
 - The virtual camera logs to `C:\ProgramData\CameraCrop\vcam.log`.
-- If your webcam is busy in another app, Camera Crop shows a moving test pattern and keeps retrying.
+- If Camera Crop can't get frames from your webcam, it shows a moving test pattern and keeps retrying. The log says why.
 - `target\release\vcam_live_test.exe 150 out.bmp` checks the whole path through Windows: it starts the virtual camera, reads 150 frames like a meeting app would, and saves one as an image.
 - `target\release\vcam_selftest.exe target\release\camera_crop_vcam.dll 150 out.bmp` tests the DLL without installing it.
 - `target\release\cam_info.exe "<camera name>"` prints what format a camera delivers.
@@ -67,7 +65,7 @@ The app writes your crop box to `C:\ProgramData\CameraCrop\config.json`. The vir
 
 - Output is fixed at 1280x720, 30 fps. Cameras that aren't widescreen (16:9) will look stretched.
 - Everything runs on the CPU; it holds about 30 fps on a typical PC.
-- Your webcam can only feed one program at a time, so while the virtual camera is on, the app's preview shows the virtual camera's output.
+- **Camera Crop** serves one app at a time. If a second app tries to open it, that app gets a "camera in use" error, so close the first one. (The webcam itself can still be shared.)
 - When a call starts the camera, you may see about a second of test pattern first.
 
 ## Credits

@@ -1,6 +1,6 @@
 //! The media source: describes our one video stream and starts/stops it.
 use crate::attributes::new_store;
-use crate::producer::SendActivate;
+use crate::producer::SharedCamera;
 use crate::stream::MediaStream;
 use std::sync::Mutex;
 use windows::Win32::Foundation::*;
@@ -20,12 +20,14 @@ struct Inner {
     queue: Option<IMFMediaEventQueue>,
     descriptor: Option<IMFPresentationDescriptor>,
     stream: Option<ComObject<MediaStream>>,
+    /// The wrapped physical camera's source; shut down together with ours.
+    device: Option<IMFMediaSource>,
 }
 
 delegate_attributes!(MediaSource_Impl, attrs);
 
 impl MediaSource {
-    pub fn create(activator_attrs: &IMFAttributes, camera: Option<SendActivate>) -> Result<IMFMediaSource> {
+    pub fn create(activator_attrs: &IMFAttributes, camera: Option<SharedCamera>) -> Result<IMFMediaSource> {
         unsafe {
             let attrs = new_store()?;
             activator_attrs.CopyAllItems(&attrs)?;
@@ -41,6 +43,7 @@ impl MediaSource {
             attrs.SetUnknown(&MF_DEVICEMFT_SENSORPROFILE_COLLECTION, &profiles)?;
 
             let source = ComObject::new(MediaSource { attrs, inner: Mutex::new(Inner::default()) });
+            let device = camera.as_ref().map(|c| c.source.clone());
             let stream = MediaStream::create(source.to_interface::<IMFMediaSource>(), camera)?;
             let descriptor = MFCreatePresentationDescriptor(Some(&[Some(stream.descriptor()?)]))?;
             descriptor.SelectStream(0)?; // selected by default, like a real camera
@@ -49,6 +52,7 @@ impl MediaSource {
                 inner.queue = Some(MFCreateEventQueue()?);
                 inner.descriptor = Some(descriptor);
                 inner.stream = Some(stream);
+                inner.device = device;
             }
             log!("MediaSource created");
             Ok(source.to_interface())
@@ -148,6 +152,9 @@ impl IMFMediaSource_Impl for MediaSource_Impl {
         }
         if let Some(s) = inner.stream {
             s.shutdown();
+        }
+        if let Some(d) = inner.device {
+            let _ = unsafe { d.Shutdown() };
         }
         Ok(())
     }

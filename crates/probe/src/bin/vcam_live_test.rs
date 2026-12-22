@@ -1,13 +1,16 @@
 //! End-to-end test through Windows: register the virtual camera (like the app's Start
 //! button), then open "Camera Crop" as a normal camera (like Teams would) and read frames.
-//! Usage: vcam_live_test [frames] [out.bmp]
+//! Usage: vcam_live_test [frames] [out.bmp]   |   vcam_live_test hold <secs>
 use shared::capture::{self, Camera};
 use shared::config::{VCAM_NAME, vcam_clsid_string};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::core::*;
 
 fn main() -> Result<()> {
-    let mut args = std::env::args().skip(1);
+    // `vcam_live_test hold <secs>` only registers the camera, for testing other apps.
+    let all: Vec<String> = std::env::args().skip(1).collect();
+    let hold_secs = (all.first().map(String::as_str) == Some("hold")).then(|| all.get(1).and_then(|s| s.parse().ok()).unwrap_or(120u64));
+    let mut args = all.into_iter().skip(if hold_secs.is_some() { 2 } else { 0 });
     let frames: u32 = args.next().and_then(|s| s.parse().ok()).unwrap_or(90);
     let out = args.next();
     capture::init_thread()?;
@@ -27,6 +30,13 @@ fn main() -> Result<()> {
         }
         v.Start(None)?;
         println!("virtual camera started");
+        if let Some(secs) = hold_secs {
+            println!("holding for {secs}s (open 'Camera Crop' in another app now)");
+            std::thread::sleep(std::time::Duration::from_secs(secs));
+            let _ = v.Remove();
+            println!("virtual camera removed");
+            return Ok(());
+        }
         let result = read(frames, out.as_deref());
         let _ = v.Remove();
         println!("virtual camera removed");

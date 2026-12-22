@@ -8,13 +8,20 @@ use shared::crop::{Cropper, bgra_to_nv12, rotate_180, test_pattern};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
-use windows::Win32::Media::MediaFoundation::IMFActivate;
+use shared::capture::CameraInfo;
+use windows::Win32::Media::MediaFoundation::IMFMediaSource;
+use crate::shared_reader::SharedReader;
 
-/// IMFActivate handed to us by Windows. Media Foundation objects are free-threaded,
-/// so moving one to the capture thread is fine.
+/// The physical camera Windows associated with our virtual camera, already activated.
+/// This is Windows' *shared* handle to the webcam, so other apps can use the webcam
+/// at the same time. Media Foundation objects are free-threaded, so sending it to
+/// the capture thread is fine.
 #[derive(Clone)]
-pub struct SendActivate(pub IMFActivate);
-unsafe impl Send for SendActivate {}
+pub struct SharedCamera {
+    pub source: IMFMediaSource,
+    pub info: CameraInfo,
+}
+unsafe impl Send for SharedCamera {}
 
 const NV12_LEN: usize = (WIDTH * HEIGHT * 3 / 2) as usize;
 
@@ -39,7 +46,7 @@ pub struct Producer {
 }
 
 impl Producer {
-    pub fn start(camera: Option<SendActivate>, on_frame: OnFrame) -> Producer {
+    pub fn start(camera: Option<SharedCamera>, on_frame: OnFrame) -> Producer {
         let shared = Arc::new(Shared { frame: Mutex::new((0, black_frame())), stop: AtomicBool::new(false) });
         let s = shared.clone();
         std::thread::spawn(move || run(camera, s, on_frame));
@@ -62,17 +69,38 @@ fn config_mtime() -> Option<SystemTime> {
     std::fs::metadata(CropConfig::path()).and_then(|m| m.modified()).ok()
 }
 
-fn open_camera(associated: &Option<SendActivate>, cfg: &CropConfig) -> windows::core::Result<Camera> {
-    if let Some(SendActivate(act)) = associated {
-        match Camera::open_activate(act, capture::activate_info(act)) {
-            Ok(c) => return Ok(c),
-            Err(e) => log!("Associated camera failed to open ({e}); trying by name"),
-        }
-    }
-    Camera::open(cfg.camera_name.as_deref(), &[VCAM_NAME])
+/// Either Windows' shared handle to the webcam (normal case, inside the Frame
+/// Server) or a direct open (only when Windows gave us no camera).
+enum Cam {
+    Shared(SharedReader),
+    Direct(Camera),
 }
 
-fn run(associated: Option<SendActivate>, shared: Arc<Shared>, on_frame: OnFrame) {
+impl Cam {
+    fn read_frame(&mut self) -> windows::core::Result<Option<capture::Frame>> {
+        match self {
+            Cam::Shared(r) => r.read_frame(),
+            Cam::Direct(c) => c.read_frame(),
+        }
+    }
+    fn describe(&self) -> String {
+        match self {
+            Cam::Shared(r) => format!("shared camera {}x{} @ {:.0} fps {}, {}", r.width, r.height, r.fps, r.format, r.buffer_info),
+            Cam::Direct(c) => format!("{} (direct) {}x{} @ {:.0} fps {}, {}", c.info.name, c.width, c.height, c.fps, c.native_format, c.buffer_info),
+        }
+    }
+}
+
+fn open_camera(shared_cam: &Option<SharedCamera>, cfg: &CropConfig) -> windows::core::Result<Cam> {
+    match shared_cam {
+        // Never open the webcam directly when Windows gave us its shared handle: a
+        // direct open locks other apps out and Windows then stops our stream.
+        Some(c) => SharedReader::open(&c.source).map(Cam::Shared),
+        None => Camera::open(cfg.camera_name.as_deref(), &[VCAM_NAME]).map(Cam::Direct),
+    }
+}
+
+fn run(associated: Option<SharedCamera>, shared: Arc<Shared>, on_frame: OnFrame) {
     if let Err(e) = capture::init_thread() {
         log!("Producer: MFStartup failed: {e}");
     }
@@ -80,7 +108,7 @@ fn run(associated: Option<SendActivate>, shared: Arc<Shared>, on_frame: OnFrame)
     let mut cfg = CropConfig::load();
     let mut mtime = config_mtime();
     let mut last_check = Instant::now();
-    let mut cam: Option<Camera> = None;
+    let mut cam: Option<Cam> = None;
     let mut next_open = Instant::now();
     let mut cropper = Cropper::new(WIDTH, HEIGHT);
     let mut nv12 = vec![0u8; NV12_LEN];
@@ -100,7 +128,7 @@ fn run(associated: Option<SendActivate>, shared: Arc<Shared>, on_frame: OnFrame)
         if cam.is_none() && Instant::now() >= next_open {
             match open_camera(&associated, &cfg) {
                 Ok(c) => {
-                    log!("Producer: opened {} {}x{} @ {:.0} fps", c.info.name, c.width, c.height, c.fps);
+                    log!("Producer: opened {}", c.describe());
                     cam = Some(c);
                 }
                 Err(e) => {
@@ -118,7 +146,7 @@ fn run(associated: Option<SendActivate>, shared: Arc<Shared>, on_frame: OnFrame)
                     }
                     if !logged_info {
                         logged_info = true;
-                        log!("Producer: first camera frame: {}; native format {}, rotation attribute {:?}", c.buffer_info, c.native_format, c.rotation);
+                        log!("Producer: first camera frame: {}", c.describe());
                     }
                     let view = if cfg.editing { CropConfig::default() } else { cfg.clone() };
                     bgra_to_nv12(cropper.process(&frame, &view), WIDTH as usize, HEIGHT as usize, &mut nv12);

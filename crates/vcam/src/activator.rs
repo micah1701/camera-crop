@@ -1,6 +1,6 @@
 //! The object Frame Server creates first. It hands out our media source.
 use crate::attributes::new_store;
-use crate::producer::SendActivate;
+use crate::producer::SharedCamera;
 use crate::source::MediaSource;
 use std::sync::Mutex;
 use windows::Win32::Foundation::*;
@@ -26,14 +26,24 @@ impl Activator {
         Ok(Activator { attrs, source: Mutex::new(None) }.into())
     }
 
-    /// The physical camera Windows associated with this virtual camera, if any.
-    fn associated_camera(&self) -> Option<SendActivate> {
+    /// The physical camera Windows associated with this virtual camera, activated now
+    /// (as Microsoft's VirtualCamera sample does) so we use Windows' shared handle.
+    fn associated_camera(&self) -> Option<SharedCamera> {
         unsafe {
             let coll: IMFCollection = self.attrs.GetUnknown(&MF_VIRTUALCAMERA_ASSOCIATED_CAMERA_SOURCES).ok()?;
             let n = coll.GetElementCount().ok()?;
-            log!("Activator: {n} associated camera source(s)");
             let act: IMFActivate = coll.GetElement(0).ok()?.cast().ok()?;
-            Some(SendActivate(act))
+            let info = shared::capture::activate_info(&act);
+            match act.ActivateObject::<IMFMediaSource>() {
+                Ok(source) => {
+                    log!("Activator: wrapping shared camera '{}' ({n} associated)", info.name);
+                    Some(SharedCamera { source, info })
+                }
+                Err(e) => {
+                    log!("Activator: could not activate associated camera '{}': {e}", info.name);
+                    None
+                }
+            }
         }
     }
 }

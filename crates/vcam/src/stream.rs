@@ -1,6 +1,6 @@
 //! The media stream: hands one NV12 frame to Windows each time it asks (`RequestSample`).
 use crate::attributes::new_store;
-use crate::producer::{Producer, SendActivate};
+use crate::producer::{Producer, SharedCamera};
 use crate::{FPS, HEIGHT, WIDTH};
 use shared::capture::pack;
 use std::sync::Mutex;
@@ -24,7 +24,7 @@ struct Inner {
     media_type: Option<IMFMediaType>,
     state: MF_STREAM_STATE,
     producer: Option<Producer>,
-    camera: Option<SendActivate>,
+    camera: Option<SharedCamera>,
     frames: u64,
     /// Frame requests waiting for the next new frame (each holds its optional token).
     pending: std::collections::VecDeque<Option<IUnknown>>,
@@ -51,7 +51,7 @@ fn nv12_type() -> Result<IMFMediaType> {
 }
 
 impl MediaStream {
-    pub fn create(source: IMFMediaSource, camera: Option<SendActivate>) -> Result<ComObject<MediaStream>> {
+    pub fn create(source: IMFMediaSource, camera: Option<SharedCamera>) -> Result<ComObject<MediaStream>> {
         unsafe {
             let attrs = new_store()?;
             attrs.SetGUID(&MF_DEVICESTREAM_STREAM_CATEGORY, &PINNAME_VIDEO_CAPTURE)?;

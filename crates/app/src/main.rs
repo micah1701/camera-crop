@@ -74,11 +74,6 @@ impl App {
         let img = egui::ColorImage::from_rgba_unmultiplied(size, &bgra_to_rgba(&frame.data));
         set_tex(ctx, &mut self.source_tex, "source", img);
 
-        if !self.preview_is_full_frame() {
-            // The preview already shows the virtual camera's (cropped) output.
-            self.output_tex = None;
-            return;
-        }
         let out_h = (OUT_WIDTH * frame.height / frame.width) & !1;
         let cropper = self.cropper.get_or_insert_with(|| Cropper::new(OUT_WIDTH, out_h));
         if cropper.size() != (OUT_WIDTH, out_h) {
@@ -89,32 +84,14 @@ impl App {
         set_tex(ctx, &mut self.output_tex, "output", img);
     }
 
-    /// True when the preview shows the whole camera picture (so the crop box applies).
-    /// While the virtual camera runs, the preview shows its output instead, which is
-    /// the full frame only in "adjust" mode.
-    fn preview_is_full_frame(&self) -> bool {
-        self.vcam_state != vcam::State::Running || self.config.editing
-    }
-
     fn physical_camera_link(&self) -> Option<String> {
         let name = self.config.camera_name.as_ref()?;
         self.cameras.iter().find(|c| &c.name == name).map(|c| c.symbolic_link.clone())
     }
 
-    /// React to the virtual camera starting or stopping.
+    /// Pick up the virtual camera starting or stopping.
     fn sync_vcam_state(&mut self) {
-        let state = self.vcam.state();
-        if state == self.vcam_state {
-            return;
-        }
-        if state != vcam::State::Running {
-            // Back to previewing the real camera directly.
-            self.preview.switch(self.config.camera_name.clone());
-            self.config.editing = false;
-            self.dirty = true;
-            self.source_tex = None;
-        }
-        self.vcam_state = state;
+        self.vcam_state = self.vcam.state();
     }
 
     fn save_if_needed(&mut self) {
@@ -137,9 +114,6 @@ impl App {
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
         let painter = ui.painter_at(rect);
         painter.image(tex.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-        if !self.preview_is_full_frame() {
-            return;
-        }
 
         let to_screen = |x: f32, y: f32| rect.min + Vec2::new(x * rect.width(), y * rect.height());
         let c = self.config.clone();
@@ -254,18 +228,10 @@ impl eframe::App for App {
                     {
                         self.dirty = true;
                     }
-                    if ui
-                        .checkbox(&mut self.config.editing, "Adjust crop")
-                        .on_hover_text("Shows the whole picture so you can move the box. Zoom/Teams also see the whole picture until you untick this.")
-                        .changed()
-                    {
-                        self.dirty = true;
-                    }
                 } else if ui.button("Start virtual camera").clicked() {
-                    // The webcam can only feed one reader, so hand it to the virtual
-                    // camera and preview through it instead.
-                    self.preview.switch(Some(VCAM_NAME.to_string()));
-                    self.source_tex = None;
+                    // The preview keeps reading the real webcam: Windows shares it
+                    // with the virtual camera. Never preview "Camera Crop" itself, as
+                    // it serves one app at a time and Zoom/Teams would be locked out.
                     self.vcam.start(self.physical_camera_link());
                 }
             });
@@ -292,17 +258,10 @@ impl eframe::App for App {
             let size = Vec2::new(w, w / aspect);
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(if self.preview_is_full_frame() {
-                        "Camera (drag the box, drag a corner, or scroll to zoom)"
-                    } else {
-                        "Virtual camera output (tick \"Adjust crop\" to move the box)"
-                    });
+                    ui.label("Camera (drag the box, drag a corner, or scroll to zoom)");
                     self.source_view(ui, size);
                 });
                 ui.vertical(|ui| {
-                    if !self.preview_is_full_frame() {
-                        return;
-                    }
                     ui.label("What Zoom / Teams will see");
                     match &self.output_tex {
                         Some(tex) => {

@@ -92,3 +92,24 @@ pub fn test_pattern(width: u32, height: u32, frame_no: u64) -> Frame {
     }
     Frame { width, height, data }
 }
+
+/// NV12 (BT.601, limited range) to top-down BGRA. `pitch` is the row stride of
+/// both planes; the UV plane starts right after `height` rows of Y.
+pub fn nv12_to_bgra(src: &[u8], pitch: usize, width: usize, height: usize, dst: &mut [u8]) {
+    let uv_plane = &src[pitch * height..];
+    for y in 0..height {
+        let yrow = &src[y * pitch..y * pitch + width];
+        let uvrow = &uv_plane[(y / 2) * pitch..(y / 2) * pitch + width];
+        let out = &mut dst[y * width * 4..(y + 1) * width * 4];
+        for x in 0..width {
+            let c = (yrow[x] as i32 - 16).max(0) * 298;
+            let d = uvrow[x & !1] as i32 - 128;
+            let e = uvrow[x | 1] as i32 - 128;
+            let px = &mut out[x * 4..x * 4 + 4];
+            px[0] = ((c + 516 * d + 128) >> 8).clamp(0, 255) as u8;
+            px[1] = ((c - 100 * d - 208 * e + 128) >> 8).clamp(0, 255) as u8;
+            px[2] = ((c + 409 * e + 128) >> 8).clamp(0, 255) as u8;
+            px[3] = 255;
+        }
+    }
+}

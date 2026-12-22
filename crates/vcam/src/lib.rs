@@ -14,6 +14,7 @@ mod log;
 mod attributes;
 mod activator;
 mod producer;
+mod shared_reader;
 mod source;
 mod stream;
 

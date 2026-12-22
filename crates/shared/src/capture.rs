@@ -122,14 +122,24 @@ impl Camera {
 
     /// Open a camera from a device activation object (as Windows hands to a virtual camera).
     pub fn open_activate(act: &IMFActivate, info: CameraInfo) -> Result<Camera> {
+        let source: IMFMediaSource = unsafe { act.ActivateObject()? };
+        Self::open_source(&source, info, false)
+    }
+
+    /// Read from an already-created media source. With `keep_source`, closing this
+    /// Camera leaves the source running so it can be read again (the Source Reader
+    /// otherwise shuts its source down when released).
+    pub fn open_source(source: &IMFMediaSource, info: CameraInfo, keep_source: bool) -> Result<Camera> {
         unsafe {
-            let source: IMFMediaSource = act.ActivateObject()?;
             let mut attrs: Option<IMFAttributes> = None;
-            MFCreateAttributes(&mut attrs, 1)?;
+            MFCreateAttributes(&mut attrs, 2)?;
             let attrs = attrs.unwrap();
             // Lets the reader decode MJPG and convert to RGB32 for us.
             attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
-            let reader = MFCreateSourceReaderFromMediaSource(&source, &attrs)?;
+            if keep_source {
+                attrs.SetUINT32(&MF_SOURCE_READER_DISCONNECT_MEDIASOURCE_ON_SHUTDOWN, 1)?;
+            }
+            let reader = MFCreateSourceReaderFromMediaSource(source, &attrs)?;
 
             // Pick the camera's largest mode that still runs at 25+ fps.
             let mut best: Option<(IMFMediaType, u32, u32, f32)> = None;
@@ -240,3 +250,4 @@ fn fourcc(v: u32) -> String {
     let b = v.to_le_bytes();
     if b.iter().all(|c| c.is_ascii_alphanumeric() || *c == b' ') { String::from_utf8_lossy(&b).into_owned() } else { format!("0x{v:08X}") }
 }
+
